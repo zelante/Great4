@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Great4</string>
     <string name="site_url" translatable="false">https://great4.pp.ua/</string>
+    <string name="admin_url" translatable="false">https://great4.pp.ua/adminpage</string>
     <color name="background">#FFFFFF</color>
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#1F6FEB</item>

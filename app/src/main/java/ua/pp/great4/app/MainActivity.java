@@ -29,6 +29,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -41,11 +42,11 @@ public final class MainActivity extends Activity {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
-    private String siteUrl, siteHost;
+    private String siteUrl, siteHost, adminUrl;
     private FrameLayout root;
     private WebView web;
     private ProgressBar progress;
-    private View errorView;
+    private View errorView, gear;
     private TextView errorText;
     private boolean failed;
 
@@ -61,10 +62,15 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         siteUrl = getString(R.string.site_url);
         siteHost = Uri.parse(siteUrl).getHost();
+        adminUrl = getString(R.string.admin_url);
 
         root = new FrameLayout(this);
         web = createWebView();
         root.addView(web, new FrameLayout.LayoutParams(MATCH, MATCH));
+        gear = createGear();
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.END);
+        corner.setMargins(dp(16), dp(16), dp(16), dp(16));
+        root.addView(gear, corner);
         errorView = createErrorView();
         root.addView(errorView, new FrameLayout.LayoutParams(MATCH, MATCH));
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -144,6 +150,25 @@ public final class MainActivity extends Activity {
         view.setDownloadListener((url, agent, disposition, mime, length) ->
                 download(url, agent, disposition, mime));
         return view;
+    }
+
+    /** Кнопка з шестернею: відкриває адмін-сторінку. */
+    private View createGear() {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(R.drawable.gear);
+        button.setBackgroundResource(R.drawable.gear_button);
+        button.setAlpha(0.8f);
+        button.setContentDescription("Адмін-панель");
+        button.setOnClickListener(v -> web.loadUrl(adminUrl));
+        return button;
+    }
+
+    /** На самій адмін-сторінці та на чужих сайтах шестерня не потрібна. */
+    private void updateGear(String url) {
+        Uri uri = url == null ? null : Uri.parse(url);
+        String path = uri == null ? null : uri.getPath();
+        boolean admin = path != null && path.startsWith(Uri.parse(adminUrl).getPath());
+        gear.setVisibility(isSite(uri) && !admin ? View.VISIBLE : View.GONE);
     }
 
     private View createErrorView() {
@@ -237,6 +262,11 @@ public final class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap icon) {
             failed = false;
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            updateGear(url);
         }
 
         @Override
