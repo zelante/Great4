@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+// Постійний підпис беремо із секретів GitHub. Без них APK підписується тимчасовим ключем.
+def keyPath = System.getenv('KEYSTORE_FILE')
+def keySecret = System.getenv('KEYSTORE_PASSWORD')
+def hasKey = keyPath && keySecret
+
+android {
+    namespace 'ua.pp.great4.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ua.pp.great4.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        if (hasKey) {
+            permanent {
+                storeFile file(keyPath)
+                storeType 'PKCS12'
+                storePassword keySecret
+                keyAlias 'tytry' // той самий ключ, що й у TytryVholos
+                keyPassword keySecret
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig hasKey ? signingConfigs.permanent : signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
