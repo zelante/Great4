@@ -6,7 +6,6 @@ import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -41,7 +40,8 @@ import android.widget.Toast;
 /** Показує сайт на весь екран додатка. Адреса сайту в res/values/values.xml. */
 public final class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
-    private static final long CHECK_EVERY = 6 * 60 * 60 * 1000L;
+    /** Новий запуск перевіряє оновлення завжди, повернення з фону не частіше ніж раз на 10 хвилин. */
+    private static final long CHECK_EVERY = 10 * 60 * 1000L;
     private static final int HOLD_MS = 800, GEAR_MS = 5000;
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -59,6 +59,7 @@ public final class MainActivity extends Activity {
     private final Runnable showGear = this::showGear, hideGear = this::hideGear;
 
     private Updater updater;
+    private long lastCheck; // 0, доки в цьому запуску не було вдалої перевірки
     private AlertDialog offer, updating;
 
     private ValueCallback<Uri[]> fileCallback;
@@ -92,18 +93,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        long passed = System.currentTimeMillis() - prefs().getLong("checked", 0);
-        if (Math.abs(passed) > CHECK_EVERY) updater.check();
-    }
-
-    private SharedPreferences prefs() {
-        return getSharedPreferences("updates", MODE_PRIVATE);
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (updating == null && (lastCheck == 0 || now - lastCheck > CHECK_EVERY)) updater.check();
     }
 
     private final class Updates implements Updater.Listener {
         @Override
         public void onChecked(Updater.Update update) {
-            prefs().edit().putLong("checked", System.currentTimeMillis()).apply();
+            lastCheck = android.os.SystemClock.elapsedRealtime();
             if (update == null || isFinishing() || offer != null && offer.isShowing()) return;
             offer = new AlertDialog.Builder(MainActivity.this)
                     .setTitle("Є нова версія " + update.version)
