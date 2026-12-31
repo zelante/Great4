@@ -14,7 +14,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
@@ -39,6 +42,7 @@ import android.widget.Toast;
 public final class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
     private static final long CHECK_EVERY = 6 * 60 * 60 * 1000L;
+    private static final int HOLD_MS = 800, GEAR_MS = 5000;
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
@@ -49,6 +53,10 @@ public final class MainActivity extends Activity {
     private View errorView, gear;
     private TextView errorText;
     private boolean failed;
+
+    private boolean gearAllowed, cornerTouch, swallow;
+    private float downX, downY;
+    private final Runnable showGear = this::showGear, hideGear = this::hideGear;
 
     private Updater updater;
     private AlertDialog offer, updating;
@@ -145,6 +153,7 @@ public final class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
+        view.setOnLongClickListener(v -> cornerTouch); // у кутку не виділяємо текст
         view.setWebViewClient(new Pages());
         view.setWebChromeClient(new Chrome());
         view.setDownloadListener((url, agent, disposition, mime, length) ->
@@ -152,14 +161,18 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    /** Кнопка з шестернею: відкриває адмін-сторінку. */
+    /** Кнопка з шестернею: відкриває адмін-сторінку. З'являється після довгого натискання в кутку. */
     private View createGear() {
         ImageButton button = new ImageButton(this);
         button.setImageResource(R.drawable.gear);
         button.setBackgroundResource(R.drawable.gear_button);
         button.setAlpha(0.8f);
         button.setContentDescription("Адмін-панель");
-        button.setOnClickListener(v -> web.loadUrl(adminUrl));
+        button.setVisibility(View.GONE);
+        button.setOnClickListener(v -> {
+            hideGear();
+            web.loadUrl(adminUrl);
+        });
         return button;
     }
 
@@ -168,7 +181,51 @@ public final class MainActivity extends Activity {
         Uri uri = url == null ? null : Uri.parse(url);
         String path = uri == null ? null : uri.getPath();
         boolean admin = path != null && path.startsWith(Uri.parse(adminUrl).getPath());
-        gear.setVisibility(isSite(uri) && !admin ? View.VISIBLE : View.GONE);
+        gearAllowed = isSite(uri) && !admin;
+        if (!gearAllowed) hideGear();
+    }
+
+    private void hideGear() {
+        root.removeCallbacks(hideGear);
+        gear.setVisibility(View.GONE);
+    }
+
+    private void showGear() {
+        // Сторінка вже отримала дотик: скасовуємо його, щоб відпускання пальця нічого там не натиснуло.
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, downX, downY, 0);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        swallow = true;
+        root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        gear.setVisibility(View.VISIBLE);
+        root.postDelayed(hideGear, GEAR_MS);
+    }
+
+    private boolean inCorner(MotionEvent e) {
+        int[] at = new int[2];
+        root.getLocationInWindow(at);
+        float right = at[0] + root.getWidth() - e.getX(), bottom = at[1] + root.getHeight() - e.getY();
+        return right >= 0 && right <= dp(80) && bottom >= 0 && bottom <= dp(80);
+    }
+
+    /** Лише спостерігає за дотиками в правому нижньому кутку; звичайні натискання йдуть на сторінку. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            swallow = false;
+            downX = e.getX();
+            downY = e.getY();
+            cornerTouch = gearAllowed && fullscreen == null && gear.getVisibility() != View.VISIBLE
+                    && errorView.getVisibility() != View.VISIBLE && inCorner(e);
+            root.removeCallbacks(showGear);
+            if (cornerTouch) root.postDelayed(showGear, HOLD_MS);
+        } else if (action != MotionEvent.ACTION_MOVE || Math.hypot(e.getX() - downX, e.getY() - downY)
+                > ViewConfiguration.get(this).getScaledTouchSlop()) {
+            root.removeCallbacks(showGear); // палець відпустили, зсунули або додали другий
+        }
+        return swallow || super.dispatchTouchEvent(e);
     }
 
     private View createErrorView() {
@@ -399,6 +456,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        root.removeCallbacks(showGear);
+        root.removeCallbacks(hideGear);
         updater.close();
         if (offer != null) offer.dismiss();
         closeUpdating();
