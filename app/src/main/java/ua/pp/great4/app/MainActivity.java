@@ -1,10 +1,12 @@
 package ua.pp.great4.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -35,6 +37,7 @@ import android.widget.Toast;
 /** Показує сайт на весь екран додатка. Адреса сайту в res/values/values.xml. */
 public final class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
+    private static final long CHECK_EVERY = 6 * 60 * 60 * 1000L;
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
@@ -45,6 +48,9 @@ public final class MainActivity extends Activity {
     private View errorView;
     private TextView errorText;
     private boolean failed;
+
+    private Updater updater;
+    private AlertDialog offer, updating;
 
     private ValueCallback<Uri[]> fileCallback;
     private View fullscreen;
@@ -65,7 +71,60 @@ public final class MainActivity extends Activity {
         root.addView(progress, new FrameLayout.LayoutParams(MATCH, dp(4), Gravity.TOP));
         setContentView(root);
 
+        updater = new Updater(this, new Updates());
         if (state == null || web.restoreState(state) == null) web.loadUrl(siteUrl);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        long passed = System.currentTimeMillis() - prefs().getLong("checked", 0);
+        if (Math.abs(passed) > CHECK_EVERY) updater.check();
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences("updates", MODE_PRIVATE);
+    }
+
+    private final class Updates implements Updater.Listener {
+        @Override
+        public void onChecked(Updater.Update update) {
+            prefs().edit().putLong("checked", System.currentTimeMillis()).apply();
+            if (update == null || isFinishing() || offer != null && offer.isShowing()) return;
+            offer = new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Є нова версія " + update.version)
+                    .setMessage("Оновити додаток? Вхід на сайт збережеться.")
+                    .setPositiveButton("Оновити", (d, w) -> install(update))
+                    .setNegativeButton("Пізніше", null)
+                    .show();
+        }
+
+        @Override
+        public void onProgress(String message) {
+            if (updating != null) updating.setMessage(message);
+        }
+
+        @Override
+        public void onFailed(String message) {
+            // Невдала фонова перевірка не заважає користуватися сайтом, тому про неї мовчимо.
+            if (updating == null) return;
+            closeUpdating();
+            toast(message);
+        }
+    }
+
+    private void install(Updater.Update update) {
+        updating = new AlertDialog.Builder(this)
+                .setTitle("Оновлення")
+                .setMessage("Завантажую версію " + update.version + "…")
+                .setCancelable(false)
+                .show();
+        updater.install(update);
+    }
+
+    private void closeUpdating() {
+        if (updating != null) updating.dismiss();
+        updating = null;
     }
 
     private WebView createWebView() {
@@ -305,10 +364,14 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        closeUpdating(); // повернулися із системного вікна встановлення
     }
 
     @Override
     protected void onDestroy() {
+        updater.close();
+        if (offer != null) offer.dismiss();
+        closeUpdating();
         root.removeView(web);
         web.destroy();
         super.onDestroy();
